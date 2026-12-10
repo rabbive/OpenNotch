@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import OpenNotchCore
 
@@ -79,6 +80,8 @@ public final class Store {
     public private(set) var applied: [SpaceKey: AppliedWallpaper] = [:]
     /// The wallpaper store's contents. A render it names anywhere is kept without a record, too.
     private let wallpaperStore: @MainActor () -> Data?
+    /// The last sweep's answer, so a sync that finds the store and folder unchanged doesn't decode the store again.
+    private var lastSweep: (store: SHA256.Digest, unrecorded: Set<String>, referenced: Set<String>)?
 
     public static var defaultDirectory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appending(path: "OpenNotch")
@@ -163,8 +166,16 @@ public final class Store {
         let unrecorded = Set(names).subtracting(recorded)
         // The wallpaper store holds an entry for every Space the Mac ever had, thousands on a long-used one,
         // so it is read only when a render has no record, and only same-named entries get the path check.
-        guard !unrecorded.isEmpty, let data = wallpaperStore(), let named = IndexPlist.imageURLs(in: data) else { return }
-        let referenced = Set(named.filter { unrecorded.contains($0.lastPathComponent) && isRender($0) }.map(\.lastPathComponent))
+        guard !unrecorded.isEmpty, let data = wallpaperStore() else { return }
+        let digest = SHA256.hash(data: data)
+        let referenced: Set<String>
+        if let lastSweep, lastSweep.store == digest, lastSweep.unrecorded == unrecorded {
+            referenced = lastSweep.referenced
+        } else {
+            guard let named = IndexPlist.imageURLs(in: data) else { return }
+            referenced = Set(named.filter { unrecorded.contains($0.lastPathComponent) && isRender($0) }.map(\.lastPathComponent))
+            lastSweep = (digest, unrecorded, referenced)
+        }
         for name in unrecorded where !referenced.contains(name) {
             try? FileManager.default.removeItem(at: rendersDirectory.appending(path: name))
         }

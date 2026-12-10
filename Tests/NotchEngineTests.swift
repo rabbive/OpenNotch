@@ -383,6 +383,21 @@ struct NotchEngineTests {
         #expect(store.applied.isEmpty)
     }
 
+    @Test func aRenderTheWallpaperStoreStopsNamingIsDeletedOnTheNextSweep() throws {
+        let directory = folder.appending(path: "ChangingStore")
+        let renders = directory.appending(path: "Renders")
+        try FileManager.default.createDirectory(at: renders, withIntermediateDirectories: true)
+        let render = renders.appending(path: "v2-000000000000000000000004.tiff")
+        try Data("render".utf8).write(to: render)
+        var index = WallpaperSourceTests.plist(["SystemDefault": WallpaperSourceTests.desktop(render)])
+        let store = try Store(directory: directory, wallpaperStore: { index })
+        store.sweep()
+        #expect(FileManager.default.fileExists(atPath: render.path))
+        index = WallpaperSourceTests.plist([:])
+        store.sweep()
+        #expect(!FileManager.default.fileExists(atPath: render.path))
+    }
+
     @Test func aRenderLeftByAFailedSetIsDeleted() async throws {
         let (engine, _) = try makeEngine()
         desktop.failsToSet = true
