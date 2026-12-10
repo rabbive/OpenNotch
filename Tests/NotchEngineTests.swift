@@ -383,6 +383,17 @@ struct NotchEngineTests {
         #expect(store.applied.isEmpty)
     }
 
+    @Test func aRenderTheWallpaperStoreNamesUnderANonASCIIPathIsKept() throws {
+        let directory = folder.appending(path: "Désirée’s Störe")
+        let renders = directory.appending(path: "Renders")
+        try FileManager.default.createDirectory(at: renders, withIntermediateDirectories: true)
+        let render = renders.appending(path: "v2-000000000000000000000005.tiff")
+        try Data("render".utf8).write(to: render)
+        let index = WallpaperSourceTests.plist(["SystemDefault": WallpaperSourceTests.desktop(render)])
+        _ = try Store(directory: directory, wallpaperStore: { index })
+        #expect(FileManager.default.fileExists(atPath: render.path))
+    }
+
     @Test func aRenderTheWallpaperStoreStopsNamingIsDeletedOnTheNextSweep() throws {
         let directory = folder.appending(path: "ChangingStore")
         let renders = directory.appending(path: "Renders")
