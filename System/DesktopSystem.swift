@@ -9,6 +9,8 @@ public protocol DesktopSystem {
     func wallpaper(display: String) -> (url: URL?, options: DesktopOptions)
     func setWallpaper(_ url: URL, options: DesktopOptions, display: String) throws
     func indexPlist() -> Data?
+    /// Changes whenever macOS rewrites the wallpaper store, which it does on every wallpaper or placement change.
+    func wallpaperStoreStamp() -> String?
     func appearance() -> Appearance
 }
 
@@ -34,6 +36,13 @@ public struct LiveDesktop: DesktopSystem {
     }
 
     public func indexPlist() -> Data? { try? Data(contentsOf: IndexPlist.defaultURL) }
+
+    /// macOS replaces the file to rewrite it, so its file number changes even within one clock tick.
+    public func wallpaperStoreStamp() -> String? {
+        guard let attributes = try? FileManager.default.attributesOfItem(atPath: IndexPlist.defaultURL.path) else { return nil }
+        let modified = (attributes[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+        return "\(attributes[.systemFileNumber] ?? 0)-\(attributes[.size] ?? 0)-\(modified)"
+    }
 
     public func appearance() -> Appearance {
         NSApplication.shared.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? .dark : .light

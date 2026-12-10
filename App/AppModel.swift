@@ -14,8 +14,6 @@ final class AppModel {
     private(set) var darkBand: BandColor
     private(set) var launchAtLogin = AppModel.launchesAtLogin
     private(set) var startupError: String?
-    /// Never saved, so a relaunch always shows the icon and the user can't lock themselves out.
-    var isIconVisible = true
 
     @ObservationIgnored private let engine: NotchEngine?
     @ObservationIgnored private let defaults = UserDefaults.standard
@@ -132,10 +130,6 @@ final class AppModel {
             }
             observers.append((center, token))
         }
-        let reopened = NotificationCenter.default.addObserver(forName: AppDelegate.reopened, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.isIconVisible = true }
-        }
-        observers.append((NotificationCenter.default, reopened))
         watchWallpaperStore()
     }
 

@@ -15,7 +15,7 @@ public struct SpaceInfo: Hashable, Sendable {
     }
 }
 
-public struct DisplaySpaces: Sendable {
+public struct DisplaySpaces: Equatable, Sendable {
     public let current: SpaceInfo
     public let all: [SpaceInfo]
 

@@ -158,10 +158,18 @@ public final class Store {
     /// that may come back, so any entry counts. If the wallpaper store cannot be read, leaves every render
     /// untouched. Run it once the wallpapers are set, since a render about to be replaced still counts until then.
     public func sweep() {
-        guard let data = wallpaperStore(), let named = IndexPlist.imageURLs(in: data) else { return }
-        let referenced = Set(applied.values.map(\.renderedURL.lastPathComponent) + named.filter { isRender($0) }.map(\.lastPathComponent))
         guard let names = try? FileManager.default.contentsOfDirectory(atPath: rendersDirectory.path) else { return }
-        for name in names where !referenced.contains(name) {
+        let recorded = Set(applied.values.map(\.renderedURL.lastPathComponent))
+        let unrecorded = Set(names).subtracting(recorded)
+        // The wallpaper store holds an entry for every Space the Mac ever had, thousands on a long-used one.
+        // Decoding it costs tens of milliseconds and leaves megabytes the allocator never hands back, so it
+        // is decoded only to confirm a deletion. A store URL is percent-encoded ASCII, so a render it names
+        // has its file name in the raw bytes, nested plists included; a name found there is kept.
+        guard !unrecorded.isEmpty, let data = wallpaperStore() else { return }
+        let unnamed = unrecorded.filter { data.range(of: Data($0.utf8)) == nil }
+        guard !unnamed.isEmpty, let named = IndexPlist.imageURLs(in: data) else { return }
+        let referenced = Set(named.filter { unnamed.contains($0.lastPathComponent) && isRender($0) }.map(\.lastPathComponent))
+        for name in unnamed where !referenced.contains(name) {
             try? FileManager.default.removeItem(at: rendersDirectory.appending(path: name))
         }
     }
