@@ -8,6 +8,10 @@ Add each change under **Unreleased** in the pull request that makes it. To relea
 
 ## Unreleased
 
+### Changed
+
+- Lighter in the background: a Space switch, wake, or appearance change costs about 6 ms of CPU instead of 170 ms on a Mac whose wallpaper store remembers thousands of Spaces, and the app's idle memory is about 12 to 16 MB instead of 20 to 24 MB. The menu is now built with AppKit rather than SwiftUI and looks the same.
+
 ## 0.1.0-beta.1 - 2026-11-05
 
 The first beta of OpenNotch.
