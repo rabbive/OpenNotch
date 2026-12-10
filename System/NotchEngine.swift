@@ -47,12 +47,28 @@ public final class NotchEngine {
     @ObservationIgnored private var placed: [String: PlacedWallpaper] = [:]
     @ObservationIgnored private var forgetPlaced: Task<Void, Never>?
     static let placedLifetime: Duration = .seconds(120)
+    /// Inputs of passes that applied cleanly since the wallpaper store last changed.
+    @ObservationIgnored private var settled: [Inputs] = []
 
-    private struct Settings {
+    private struct Settings: Equatable {
         let enabled: Bool
         let builtinOnly: Bool
         let corners: CornerStyle
         let band: BandColors
+    }
+
+    /// What a pass depends on that is cheap to read. Asking macOS for a display's wallpaper is not: each ask
+    /// is a call to the wallpaper service that also leaks a few hundred bytes inside macOS. Every wallpaper
+    /// or placement change rewrites the wallpaper store, so a pass whose inputs match one that applied
+    /// cleanly since then has nothing to do. Renders and originals are files the user can change behind it.
+    private struct Inputs: Equatable {
+        let settings: Settings
+        let displays: [DisplaySnapshot]
+        let spaces: [DisplaySpaces?]
+        let appearance: Appearance
+        let wallpaperStore: String
+        let renders: [String]
+        let originals: [String?]
     }
 
     private struct DesktopRender {
@@ -84,6 +100,8 @@ public final class NotchEngine {
     }
 
     private func pass(_ settings: Settings) async {
+        let before = inputs(settings)
+        if let before, settled.contains(before) { return }
         let targets = system.displays().map { display in
             (display: display, spaces: system.spaces(display: display.uuid), enabled: settings.enabled && (display.isBuiltin || !settings.builtinOnly))
         }
@@ -118,6 +136,26 @@ public final class NotchEngine {
         store.sweep()
         self.statuses = statuses
         self.spacesToVisit = spacesToVisit
+        // A pass the user overtook, by switching Space or wallpaper while it drew, settled something else.
+        let failed = statuses.contains { if case .failed = $0.status { true } else { false } }
+        if let before, !failed, inputs(settings) == before {
+            settled = settled.filter { $0.wallpaperStore == before.wallpaperStore } + [before]
+        }
+    }
+
+    /// Nil when the wallpaper store can't be read, and then every pass runs.
+    private func inputs(_ settings: Settings) -> Inputs? {
+        guard let wallpaperStore = system.wallpaperStoreStamp() else { return nil }
+        let displays = system.displays()
+        return Inputs(
+            settings: settings,
+            displays: displays,
+            spaces: displays.map { system.spaces(display: $0.uuid) },
+            appearance: system.appearance(),
+            wallpaperStore: wallpaperStore,
+            renders: ((try? FileManager.default.contentsOfDirectory(atPath: store.rendersDirectory.path)) ?? []).sorted(),
+            originals: store.applied.values.map(\.originalURL).sorted { $0.path < $1.path }.map { try? Self.stamp($0) }
+        )
     }
 
     private func reconcile(

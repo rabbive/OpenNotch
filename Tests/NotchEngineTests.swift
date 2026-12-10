@@ -29,14 +29,20 @@ final class FakeDesktop: DesktopSystem {
     var currentSpace = ""
     var failsToSet = false
     /// Like NSWorkspace with an Apple wallpaper: no file reported, so only the wallpaper store says what is shown.
-    var reportsNoFile = false
+    var reportsNoFile = false { didSet { storeWrites += 1 } }
     var isDark = false
     private var wallpapers: [SpaceKey: (url: URL?, options: DesktopOptions)] = [:]
     private(set) var setCount = 0
+    /// Like macOS, which rewrites its wallpaper store on every wallpaper or placement change.
+    private var storeWrites = 0
+    private(set) var wallpaperReads = 0
 
     subscript(space: String, on display: String = "BUILTIN") -> (url: URL?, options: DesktopOptions)? {
         get { wallpapers[SpaceKey(display: display, space: space)] }
-        set { wallpapers[SpaceKey(display: display, space: space)] = newValue }
+        set {
+            wallpapers[SpaceKey(display: display, space: space)] = newValue
+            storeWrites += 1
+        }
     }
 
     func displays() -> [DisplaySnapshot] { connected }
@@ -52,6 +58,7 @@ final class FakeDesktop: DesktopSystem {
     }
 
     func wallpaper(display: String) -> (url: URL?, options: DesktopOptions) {
+        wallpaperReads += 1
         let wallpaper = self[currentSpace, on: display] ?? (nil, DesktopOptions())
         return reportsNoFile ? (nil, wallpaper.options) : wallpaper
     }
@@ -63,6 +70,8 @@ final class FakeDesktop: DesktopSystem {
     }
 
     func appearance() -> Appearance { isDark ? .dark : .light }
+
+    func wallpaperStoreStamp() -> String? { "\(storeWrites)" }
 
     func indexPlist() -> Data? {
         var spaces: [String: [String: [String: Any]]] = [:]
@@ -145,6 +154,45 @@ struct NotchEngineTests {
         #expect(pixels.width == 64 && pixels.height == 40)
         #expect(pixels[0, 0] == [0, 0, 0] && pixels[63, 5] == [0, 0, 0])
         #expect(pixels[10, 6] != [0, 0, 0])
+    }
+
+    @Test func aSyncWithNothingChangedAsksForNoWallpaper() async throws {
+        let (engine, _) = try makeEngine()
+        await visit("", engine, enabled: true)
+        await visit("", engine, enabled: true)
+        let reads = desktop.wallpaperReads
+        await visit("", engine, enabled: true)
+        #expect(desktop.wallpaperReads == reads)
+        #expect(engine.statuses == statuses(.applied, Displays.builtin))
+    }
+
+    @Test func returningToPaintedDesktopsAsksForNoWallpaper() async throws {
+        let (engine, _) = try makeEngine()
+        for space in ["", "S2", "", "S2"] { await visit(space, engine, enabled: true) }
+        let reads = desktop.wallpaperReads
+        for space in ["", "S2", ""] { await visit(space, engine, enabled: true) }
+        #expect(desktop.wallpaperReads == reads)
+        #expect(engine.statuses == statuses(.applied, Displays.builtin))
+    }
+
+    @Test func aDeletedRenderIsPaintedAgainOnTheNextSync() async throws {
+        let (engine, _) = try makeEngine()
+        await visit("", engine, enabled: true)
+        await visit("", engine, enabled: true)
+        let shown = try #require(desktop[""]?.url)
+        try FileManager.default.removeItem(at: shown)
+        await visit("", engine, enabled: true)
+        #expect(FileManager.default.fileExists(atPath: shown.path))
+    }
+
+    @Test func anOriginalEditedInPlaceIsPaintedAgainOnTheNextSync() async throws {
+        let (engine, _) = try makeEngine()
+        await visit("", engine, enabled: true)
+        await visit("", engine, enabled: true)
+        let before = try #require(desktop[""]?.url)
+        try WallpaperRenderer.write(TestImages.quadrants(width: 30, height: 30), to: photo)
+        await visit("", engine, enabled: true)
+        #expect(desktop[""]?.url != before)
     }
 
     @Test func syncingAgainSetsNothing() async throws {
