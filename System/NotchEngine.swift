@@ -151,8 +151,7 @@ public final class NotchEngine {
         let resolved = WallpaperSource.resolve(current: current.url, display: display.uuid, space: key.space, indexPlist: indexPlist).url
         // If macOS still names a deleted render for this Space, keep that path visible to the Off path.
         // A persisted record can still tell us what to restore even though ImageIO cannot decode the file.
-        let indexed = indexPlist.flatMap { IndexPlist.imageURL(in: $0, display: display.uuid, space: key.space) }
-        let named = current.url ?? indexed
+        let named = current.url ?? indexPlist.flatMap { IndexPlist.imageURL(in: $0, display: display.uuid, space: key.space) }
         let missingRender = named.flatMap {
             store.isRender($0) && !FileManager.default.fileExists(atPath: $0.path) ? $0 : nil
         }
